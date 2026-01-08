@@ -9,4 +9,4 @@ registerLoginRoutes.post("/login", login)
 registerLoginRoutes.get("/logout", logout)
 registerLoginRoutes.get("/resend_otp", resendOtp)
 
-module.exports = registerLoginRoutes
+module.exports = registerLoginRoutes 

@@ -1,42 +1,51 @@
 
+const bcryptjs = require("bcryptjs");
+const emailSender = require("../utils/email.sender");
+const userSchema = require("../schema/user.schema");
+const accessToken = require("../middleware/access-token");
+const refresh_token = require("../middleware/refresh_token");
+const CustomErrorHandler = require("../utils/custom-error-handler");
+
 const register = async (req, res, next) => {
   try {
     const { username, email, password } = req.body;
+
     if (!username || !email || !password) {
-      throw CustomErrorHandle.UnAuhtorized(
-        "Username, email, password are required!"
+      throw CustomErrorHandler.BadRequest(
+        "Username, email, password are required"
       );
     }
 
-    const foundedEmail = await UserSchema.findOne({ email });
+    const emailExist = await userSchema.findOne({ email });
+    if (emailExist) {
+      throw CustomErrorHandler.BadRequest("Email already exists");
+    }
 
-    if (foundedEmail) {
-      throw CustomErrorHandle.BadRequest("Email alredy exist!");
-    } 
-
-    const foundedusername = await UserSchema.findOne({ username });
-
-    if (foundedusername) {
-      throw CustomErrorHandle.BadRequest("Username already exist!");
+    const usernameExist = await userSchema.findOne({ username });
+    if (usernameExist) {
+      throw CustomErrorHandler.BadRequest("Username already exists");
     }
 
     const hash = await bcryptjs.hash(password, 12);
 
-    const randomNumbers = Array.from({ length: 6 }, () => Math.floor(Math.random() * 10)).join("")
-    const time = Date.now() + 120000
+    const otp = Array.from({ length: 6 }, () =>
+      Math.floor(Math.random() * 10)
+    ).join("");
 
-    await UserSchema.create({
+    const otpTime = Date.now() + 2 * 60 * 1000;
+
+    await userSchema.create({
       username,
       email,
       password: hash,
-      otp: randomNumbers,
-      otpTime: time
-    })
+      otp,
+      otpTime
+    });
 
-    await emailSenderr(randomNumbers, email)
+    await emailSender(otp, email);
 
     res.status(201).json({
-      message: "Register successful!",
+      message: "Register successful. Please verify your email"
     });
   } catch (error) {
     next(error);
@@ -45,82 +54,98 @@ const register = async (req, res, next) => {
 
 const verify = async (req, res, next) => {
   try {
-    const { email, otp } = req.body
-    const foundedUser = await UserSchema.findOne({ email })
+    const { email, otp } = req.body;
+
+    const foundedUser = await userSchema.findOne({ email });
 
     if (!foundedUser) {
-      throw customErrorHandler.UnAuthorized("user not found")
+      throw CustomErrorHandler.Unauthorized("User not found!");
     }
 
-    const time = Date.now()
+    const time = Date.now();
+
     if (foundedUser.otpTime < time) {
-      throw customErrorHandler.UnAuthorized("Otp time expired")
+      throw CustomErrorHandler.BadRequest("otp time expired");
     }
 
     if (foundedUser.otp !== otp) {
-      throw customErrorHandler.BadRequest("wrong otp")
+      throw CustomErrorHandler.BadRequest("Wrong verification code");
     }
 
-    await UserSchema.findByIdAndUpdate(foundedUser._id, { isVerified: true, otpTime: null, otp: null })
+    await userSchema.findByIdAndUpdate(foundedUser._id, {
+      isVerified: true,
+    });
 
     const payload = {
       username: foundedUser.username,
       email: foundedUser.email,
       role: foundedUser.role,
-      id: foundedUser._id
-    }
+      id: foundedUser._id,
+    };
 
-    const access_token = AccessToen(payload)
-    const refresh_token = refreshToken(payload)
+    const access_token = accessToken(payload);
+    const r_token = refresh_token(payload);
 
-    res.cookie("access_token", access_token, { httpOnly: true, maxAge: 100 * 60 * 15 })
-
-    res.cookie("refresh_token", refresh_token, { httpOnly: true, maxAge: 3600 * 1000 * 24 * 15 })
+    res.cookie("access_token", access_token, {
+      httpOnly: true,
+      maxAge: 1000 * 60 * 15,
+    });
+    res.cookie("refresh_token", r_token, {
+      httpOnly: true,
+      maxAge: 3600 * 1000 * 24 * 15,
+    });
 
     res.status(200).json({
-      message: "success",
-      access_token
-    })
+      message: "Succesful",
+      access_token,
+    });
   } catch (error) {
-    next(error)
+    next(error);
   }
-}
+};
 
 const login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
 
-    const foundedUser = await UserSchema.findOne({ email });
-
-    if (!foundedUser) {
-      throw CustomErrorHandle.UnAuthorized("User not found");
+    if (!email || !password) {
+      throw CustomErrorHandler.UnAuhtorized("Email, password are required!");
     }
 
-    const compare = await bcryptjs.compare(password, foundedUser.password)
+    const foundedUser = await userSchema.findOne({ email });
 
-    if (compare && foundedUser.isVerified) {
+    if (!foundedUser) {
+      throw CustomErrorHandler.BadRequest("Email or password is incorrect!");
+    }
+
+    const decode = await bcryptjs.compare(password, foundedUser.password);
+
+    if (decode && foundedUser.isVerified) {
       const payload = {
         username: foundedUser.username,
         email: foundedUser.email,
         role: foundedUser.role,
-        id: foundedUser._id
-      }
+        id: foundedUser._id,
+      };
+      const access_token = accesstoken(payload);
+      const refresh_token = refresh_token(payload);
 
-      const access_token = AccessToen(payload)
-      const refresh_token = refreshToken(payload)
-
-      res.cookie("access_token", access_token, { httpOnly: true, maxAge: 100 * 60 * 15 })
-
-      res.cookie("access_token", refresh_token, { httpOnly: true, maxAge: 3600 * 1000 * 24 * 15 })
+      res.cookie("access_token", access_token, {
+        httpOnly: true,
+        maxAge: 1000 * 60 * 15,
+      });
+      res.cookie("refresh_token", refresh_token, {
+        httpOnly: true,
+        maxAge: 3600 * 1000 * 24 * 15,
+      });
 
       res.status(200).json({
-        message: "success",
-        access_token
-      })
+        message: "Login succesful",
+        access_token,
+      });
     } else {
-      throw customErrorHandler.UnAuthorized("invalid password")
+      throw CustomErrorHandler.Unauthorized("Invalid password");
     }
-
   } catch (error) {
     next(error);
   }
@@ -128,8 +153,12 @@ const login = async (req, res, next) => {
 
 const logout = async (req, res, next) => {
   try {
-    res.clearCookie("access_token")
-    res.clearCookie("refresh_token")
+    res.clearCookie("access_token");
+    res.clearCookie("refresh_token");
+
+    res.status(200).json({
+      message: "Logged out successfully"
+    });
   } catch (error) {
     next(error);
   }
@@ -139,27 +168,25 @@ const resendOtp = async (req, res, next) => {
   try {
     const { email } = req.body;
 
-    const user = await UserSchema.findOne({ email });
-
+    const user = await userSchema.findOne({ email });
     if (!user) {
-      throw CustomErrorHandle.UnAuhtorized("User not found");
+      throw CustomErrorHandler.Unauthorized("User not found");
     }
 
-    const randomNumbers = Array.from({ length: 6 }, () =>
+    const otp = Array.from({ length: 6 }, () =>
       Math.floor(Math.random() * 10)
     ).join("");
 
-    const time = Date.now() + 120000;
+    const otpTime = Date.now() + 2 * 60 * 1000;
 
-    await UserSchema.findByIdAndUpdate(user._id, {
-      otp: randomNumbers,
-      otpTime: time,
-    });
+    user.otp = otp;
+    user.otpTime = otpTime;
+    await user.save();
 
-    await emailSender(randomNumbers, email);
+    await emailSender(otp, email);
 
     res.status(200).json({
-      message: "Succesfull",
+      message: "OTP resent successfully"
     });
   } catch (error) {
     next(error);
@@ -167,42 +194,42 @@ const resendOtp = async (req, res, next) => {
 };
 
 const forgotPassword = async (req, res, next) => {
-    try {
-       const {email, otp, new_password} = req.body
+  try {
+    const { email, otp, new_password } = req.body;
 
-       const foundeduser = await UserSchema.findOne({email})
-
-       if(!foundeduser) {
-        throw CustomErrorHandle.UnAuhtorized("User not found")
-       }
-        
-       const time = Date.now()
-       if(foundeduser.otpTime < time) {
-        throw CustomErrorHandle.BadRequest("otp time expired")
-       }
-
-       if(foundeduser.otp !== otp) {
-        throw CustomErrorHandle.BadRequest("Wrong verification code")
-       }
-
-       const hashpassword = await bcryptjs.hash(new_password, 12)
-
-      await UserSchema.findByIdAndUpdate(foundeduser._id, {password: hashpassword})
-
-      res.status(200).json({
-        message: "Succesful"
-      })
-    } catch (error) {
-      next(error)
+    const user = await userSchema.findOne({ email });
+    if (!user) {
+      throw CustomErrorHandler.Unauthorized("User not found");
     }
-}
 
+    if (user.otpTime < Date.now()) {
+      throw CustomErrorHandler.BadRequest("OTP expired");
+    }
+
+    if (String(user.otp) !== String(otp)) {
+      throw CustomErrorHandler.BadRequest("Wrong OTP");
+    }
+
+    const hash = await bcryptjs.hash(new_password, 12);
+
+    user.password = hash;
+    user.otp = null;
+    user.otpTime = null;
+    await user.save();
+
+    res.status(200).json({
+      message: "Password changed successfully"
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 module.exports = {
   register,
-  login,
   verify,
+  login,
   logout,
   resendOtp,
   forgotPassword
-}
+};
