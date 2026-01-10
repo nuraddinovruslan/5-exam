@@ -1,41 +1,51 @@
-const fs = require("fs");
-const path = require("path");
 const mongoose = require("mongoose");
-const Car = require("../schema/car.schema");
-const customErrorHandler = require("../utils/custom-error-handler");
+const CustomErrorHandler = require("../utils/custom-error-handler");
+const carSchema = require("../schema/car.schema");
 
-// GET ALL CARS
 const getCars = async (req, res, next) => {
   try {
-    const cars = await Car.find();
+    const { brand, status } = req.query;
+
+    const filter = {};
+    if (brand) filter.brand = brand;
+    if (status) filter.status = status;
+
+    const cars = await carSchema.find(filter).sort({ createdAt: -1 });
+
     res.status(200).json(cars);
   } catch (error) {
     next(error);
   }
 };
 
-// ADD CAR
+
 const addCar = async (req, res, next) => {
   try {
-    const { brand, model, year, price } = req.body || {};
-
-    if (!brand || !model || !year || !price) {
-      return next(customErrorHandler.BadRequest("All fields are required"));
-    } 
-
-    if (!req.file) {
-      return next(customErrorHandler.BadRequest("Image is required"));
-    }
-
-    const image_url = `http://localhost:4001/images/${req.file.filename}`;
-
-    const car = await Car.create({
+    const {
       brand,
       model,
       year,
       price,
-      image: image_url,
-      createdBy: req.user ? req.user.id : new mongoose.Types.ObjectId(),
+      description,
+      images,
+      interiorImages,
+      status,
+    } = req.body;
+
+    if (!brand || !model || !year || !price || !description || !images) {
+      return next(CustomErrorHandler.BadRequest("All required fields must be filled"));
+    }
+
+    const car = await carSchema.create({
+      brand,
+      model,
+      year,
+      price,
+      description,
+      images, 
+      interiorImages: interiorImages || [], 
+      status: status || "available",
+      createdBy: req.user.id, 
     });
 
     res.status(201).json({
@@ -47,44 +57,38 @@ const addCar = async (req, res, next) => {
   }
 };
 
-// GET SINGLE CAR
+
+
 const getCar = async (req, res, next) => {
   try {
-    const car = await Car.findById(req.params.id);
-    if (!car) {
-      return next(customErrorHandler.NotFound("Car not found"));
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return next(CustomErrorHandler.BadRequest("Invalid car id"));
     }
+
+    const car = await carSchema.findById(req.params.id);
+
+    if (!car) {
+      return next(CustomErrorHandler.NotFound("Car not found"));
+    }
+
     res.status(200).json(car);
   } catch (error) {
     next(error);
   }
 };
 
-// UPDATE CAR
+
 const updateCar = async (req, res, next) => {
   try {
-    const car = await Car.findById(req.params.id);
-    if (!car) {
-      return next(customErrorHandler.NotFound("Car not found"));
+    const updatedCar = await carSchema.findByIdAndUpdate(
+      req.params.id,
+      req.body,
+      { new: true }
+    );
+
+    if (!updatedCar) {
+      return next(CustomErrorHandler.NotFound("Car not found"));
     }
-
-    const { brand, model, year, price } = req.body || {};
-    const updateData = {
-      brand: brand || car.brand,
-      model: model || car.model,
-      year: year || car.year,
-      price: price || car.price,
-    };
-
-    if (req.file) {
-      if (car.image) {
-        const oldImagePath = path.join(__dirname, "../upload/images", path.basename(car.image));
-        if (fs.existsSync(oldImagePath)) fs.unlinkSync(oldImagePath);
-      }
-      updateData.image = `http://localhost:4001/images/${req.file.filename}`;
-    }
-
-    const updatedCar = await Car.findByIdAndUpdate(req.params.id, updateData, { new: true });
 
     res.status(200).json({
       message: "Car updated successfully",
@@ -95,25 +99,27 @@ const updateCar = async (req, res, next) => {
   }
 };
 
-// DELETE CAR
+
 const deleteCar = async (req, res, next) => {
   try {
-    const car = await Car.findById(req.params.id);
+    const car = await carSchema.findByIdAndDelete(req.params.id);
+
     if (!car) {
-      return next(customErrorHandler.NotFound("Car not found"));
+      return next(CustomErrorHandler.NotFound("Car not found"));
     }
 
-    if (car.image) {
-      const oldImagePath = path.join(__dirname, "../upload/images", path.basename(car.image));
-      if (fs.existsSync(oldImagePath)) fs.unlinkSync(oldImagePath);
-    }
-
-    await Car.findByIdAndDelete(req.params.id);
-
-    res.status(200).json({ message: "Car deleted successfully" });
+    res.status(200).json({
+      message: "Car deleted successfully",
+    });
   } catch (error) {
     next(error);
   }
 };
 
-module.exports = { getCars, addCar, getCar, updateCar, deleteCar };
+module.exports = {
+  getCars,
+  addCar,
+  getCar,
+  updateCar,
+  deleteCar,
+};

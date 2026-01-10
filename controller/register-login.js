@@ -1,16 +1,15 @@
 
 const bcryptjs = require("bcryptjs");
 const emailSender = require("../utils/email.sender");
-const userSchema = require("../schema/user.schema");
-const accessToken = require("../middleware/access-token");
-const refresh_token = require("../middleware/refresh_token");
-const CustomErrorHandler = require("../utils/custom-error-handler");
+const CustomErrorHandler = require("../utils/custom-error-handler");;
+const { accesstoken, refreshtoken } = require("../utils/token");
+const userSchema = require("../schema/register.login.schema");
 
 const register = async (req, res, next) => {
   try {
-    const { username, email, password } = req.body;
+    const { username, email, password, admin_key } = req.body;
 
-    if (!username || !email || !password) {
+    if (!username || !email || !password ) {
       throw CustomErrorHandler.BadRequest(
         "Username, email, password are required"
       );
@@ -34,12 +33,18 @@ const register = async (req, res, next) => {
 
     const otpTime = Date.now() + 2 * 60 * 1000;
 
+    let role = "user";
+    if (admin_key && admin_key === process.env.ADMIN_KEY) {
+      role = "admin";
+    }
+
     await userSchema.create({
       username,
       email,
       password: hash,
       otp,
-      otpTime
+      otpTime,
+      role
     });
 
     await emailSender(otp, email);
@@ -83,8 +88,8 @@ const verify = async (req, res, next) => {
       id: foundedUser._id,
     };
 
-    const access_token = accessToken(payload);
-    const r_token = refresh_token(payload);
+    const access_token = accesstoken(payload);
+    const r_token = refreshtoken(payload);
 
     res.cookie("access_token", access_token, {
       httpOnly: true,
@@ -109,43 +114,46 @@ const login = async (req, res, next) => {
     const { email, password } = req.body;
 
     if (!email || !password) {
-      throw CustomErrorHandler.UnAuhtorized("Email, password are required!");
+      throw CustomErrorHandler.Unauthorized("Email, password are required!");
     }
 
     const foundedUser = await userSchema.findOne({ email });
-
     if (!foundedUser) {
       throw CustomErrorHandler.BadRequest("Email or password is incorrect!");
     }
 
-    const decode = await bcryptjs.compare(password, foundedUser.password);
-
-    if (decode && foundedUser.isVerified) {
-      const payload = {
-        username: foundedUser.username,
-        email: foundedUser.email,
-        role: foundedUser.role,
-        id: foundedUser._id,
-      };
-      const access_token = accesstoken(payload);
-      const refresh_token = refresh_token(payload);
-
-      res.cookie("access_token", access_token, {
-        httpOnly: true,
-        maxAge: 1000 * 60 * 15,
-      });
-      res.cookie("refresh_token", refresh_token, {
-        httpOnly: true,
-        maxAge: 3600 * 1000 * 24 * 15,
-      });
-
-      res.status(200).json({
-        message: "Login succesful",
-        access_token,
-      });
-    } else {
+    const isMatch = await bcryptjs.compare(password, foundedUser.password);
+    if (!isMatch) {
       throw CustomErrorHandler.Unauthorized("Invalid password");
     }
+
+    if (!foundedUser.isVerified) {
+      throw CustomErrorHandler.Unauthorized("User is not verified");
+    }
+
+    const payload = {
+      username: foundedUser.username,
+      email: foundedUser.email,
+      role: foundedUser.role,
+      id: foundedUser._id,
+    };    
+
+    const access_token = accesstoken(payload);
+    const refresh_token = refreshtoken(payload);
+
+    res.cookie("access_token", access_token, {
+      httpOnly: true,
+      maxAge: 1000 * 60 * 15,
+    });
+
+    res.cookie("refresh_token", refresh_token, {
+      httpOnly: true,
+      maxAge: 1000 * 60 * 60 * 24 * 15,
+    });
+
+    res.status(200).json({
+      message: "Login successful",
+    });
   } catch (error) {
     next(error);
   }

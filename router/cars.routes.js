@@ -1,15 +1,14 @@
-const {Router} = require("express")
-const { addCar, getCar, getCars, updateCar, deleteCar } = require("../controller/cars.controller")
-const upload = require("../utils/multer")
-const authMiddleware = require("../middleware/auth.middleware")
-const adminMiddleware = require("../middleware/admin.middleware")
-const carsRouter = Router()
+const { Router } = require("express");
+const carController = require("../controller/cars.controller");
+const authorization = require("../middleware/authorization"); 
+const carValidatorMiddleware = require("../middleware/car.validator.middleware");
 
+const CarsRouter = Router();
+CarsRouter.get("/get_cars", carController.getCars);
+CarsRouter.post("/add_car", authorization, carValidatorMiddleware, carController.addCar);
+CarsRouter.get("/get_car/:id", carController.getCar);
+CarsRouter.put("/update_car/:id", authorization, carValidatorMiddleware, carController.updateCar
+);
+CarsRouter.delete("/delete_car/:id", authorization, carController.deleteCar);
 
-carsRouter.get("/get_all_cars", getCars)
-carsRouter.post("/add_car", addCar, authMiddleware, adminMiddleware, upload.single("file"), addCar)
-carsRouter.get("/get_one_car/:id", getCar)
-carsRouter.put("/update_car/:id", updateCar, authMiddleware, adminMiddleware, upload.single("file"), updateCar)
-carsRouter.delete("/delete_car/:id", deleteCar, authMiddleware, adminMiddleware, deleteCar)
-
-module.exports = carsRouter
+module.exports = CarsRouter;

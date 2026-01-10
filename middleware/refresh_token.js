@@ -1,5 +1,6 @@
 const jwt = require("jsonwebtoken")
 const customErrorHandler = require("../utils/custom-error-handler")
+const accessToken = require("./authorization")
 module.exports = function (req, res, next) {
     try {
         const refresh_token = req.cookies.refresh_token
@@ -16,7 +17,7 @@ module.exports = function (req, res, next) {
                 id: decode._id
             }
 
-            const access_token = AccessToen(payload)
+            const access_token = accessToken(payload)
 
             res.cookie("access_token", access_token, { httpOnly: true, maxAge: 100 * 60 * 15 })
 

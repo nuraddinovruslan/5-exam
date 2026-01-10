@@ -15,21 +15,18 @@ const getCategories = async (req, res, next) => {
 // ADD CATEGORY
 const addCategory = async (req, res, next) => {
   try {
-    const { name } = req.body || {};
+    const { name } = req.body;
 
     if (!name) {
-      return next(customErrorHandler.BadRequest("Category name is required"));
+      return res.status(400).json({ message: "Category name is required" });
     }
 
-    const exists = await category.findOne({ name });
+    const exists = await categorySchema.findOne({ name });
     if (exists) {
-      return next(customErrorHandler.Conflict("Category already exists"));
+      return res.status(409).json({ message: "Category already exists" });
     }
 
-    const category = await Category.create({
-      name,
-      createdBy: req.user ? req.user.id : new mongoose.Types.ObjectId(),
-    });
+    const category = await categorySchema.create({ name });
 
     res.status(201).json({
       message: "Category added successfully",
@@ -39,6 +36,7 @@ const addCategory = async (req, res, next) => {
     next(error);
   }
 };
+
 
 // GET SINGLE CATEGORY
 const getCategory = async (req, res, next) => {
